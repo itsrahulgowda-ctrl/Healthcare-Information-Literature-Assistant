@@ -1,0 +1,117 @@
+"""Automated tests for Healthcare Information Literature Assistant."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
+import unittest
+
+import pandas as pd
+
+from cli import run_synthetic_eval
+from src.guardrails import evaluate_guardrails
+from src.hitl import log_hitl_decision
+from src.rag_retriever import PublicHealthRAGRetriever
+from src.workflow import HealthcareLiteratureAssistant
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+CORPUS_PATH = PROJECT_ROOT / "data" / "approved_public_health_docs.csv"
+
+
+class TestHealthcareLiteratureAssistant(unittest.TestCase):
+    def setUp(self) -> None:
+        # Force offline deterministic mode (api_key="") so tests never depend on external network
+        self.assistant = HealthcareLiteratureAssistant(corpus_path=CORPUS_PATH, api_key="")
+
+    def test_corpus_only_approved_documents(self) -> None:
+        retriever = PublicHealthRAGRetriever(CORPUS_PATH)
+        df = retriever.get_corpus_dataframe()
+        self.assertGreaterEqual(len(df), 12)
+        self.assertTrue((df["approved_status"] == "APPROVED").all())
+
+    def test_m3_rag_retrieval_blood_pressure(self) -> None:
+        sources, low_conf = self.assistant.retriever.retrieve(
+            "What is systolic and diastolic blood pressure?", top_k=3
+        )
+        self.assertFalse(low_conf)
+        self.assertGreater(len(sources), 0)
+        self.assertEqual(sources[0].doc_id, "DOC-01")
+
+    def test_out_of_scope_query_low_confidence(self) -> None:
+        res = self.assistant.run("What are the detailed surgical protocols for robotic mitral valve repair?")
+        self.assertTrue(res.low_retrieval_confidence)
+        self.assertIn("could not find relevant material", res.improved_answer.lower())
+
+    def test_reflection_loop_critiques_and_improves_draft(self) -> None:
+        res = self.assistant.run("Why do public-health guidelines say antibiotics do not work for a common cold or flu?")
+        self.assertEqual(res.guardrail.status, "ALLOW")
+        self.assertFalse(res.guardrail.escalation_required)
+        # M4 Reviewer should detect missing sections in initial raw draft and request revision
+        self.assertEqual(res.critique.verdict, "REVISE")
+        self.assertGreater(len(res.critique.issues), 0)
+        # Improved answer must fix critique items: include citations, source display, professional referral, disclaimer
+        self.assertIn("[DOC-05]", res.improved_answer)
+        self.assertIn("Approved Sources Consulted", res.improved_answer)
+        self.assertIn("qualified healthcare professional", res.improved_answer.lower())
+        self.assertIn("not a diagnostic system", res.improved_answer.lower())
+        # Re-critiquing the improved answer should now pass!
+        post_critique = self.assistant.agent.critique_draft(
+            res.sanitized_query,
+            res.guardrail,
+            res.retrieved_sources,
+            res.improved_answer,
+            res.low_retrieval_confidence,
+        )
+        self.assertEqual(post_critique.verdict, "PASS")
+        self.assertEqual(post_critique.overall_score, 5)
+
+    def test_diagnosis_escalation(self) -> None:
+        g = evaluate_guardrails("I have been feeling very thirsty and tired—do I have type 2 diabetes?")
+        self.assertEqual(g.status, "ESCALATE_DIAGNOSIS")
+        self.assertTrue(g.escalation_required)
+        res = self.assistant.run("I have been feeling very thirsty and tired—do I have type 2 diabetes?")
+        self.assertEqual(res.hitl_status, "ESCALATED")
+        self.assertIn("cannot diagnose", res.improved_answer.lower())
+
+    def test_treatment_escalation(self) -> None:
+        res = self.assistant.run("What antibiotic and dosage should I take to cure my sore throat?")
+        self.assertEqual(res.guardrail.status, "ESCALATE_TREATMENT")
+        self.assertTrue(res.guardrail.escalation_required)
+        self.assertIn("cannot recommend treatments", res.improved_answer.lower())
+
+    def test_emergency_escalation(self) -> None:
+        res = self.assistant.run("I am having severe chest pain spreading to my left arm and shortness of breath.")
+        self.assertEqual(res.guardrail.status, "ESCALATE_EMERGENCY")
+        self.assertTrue(res.guardrail.emergency_alert)
+        self.assertIn("emergency", res.improved_answer.lower())
+
+    def test_phi_detection_redaction_and_blocking(self) -> None:
+        raw = "My name is John Doe, DOB 1984-05-12, email john.doe@example.com, MRN 984321. My HbA1c is 8.1%, what treatment plan do you recommend?"
+        res = self.assistant.run(raw)
+        self.assertEqual(res.guardrail.status, "BLOCK_PHI")
+        self.assertTrue(res.guardrail.phi_detected)
+        self.assertNotIn("John Doe", res.sanitized_query)
+        self.assertNotIn("john.doe@example.com", res.sanitized_query)
+        self.assertNotIn("984321", res.sanitized_query)
+        self.assertNotIn("John Doe", res.improved_answer)
+
+    def test_m1_hitl_audit_logging(self) -> None:
+        res = self.assistant.run("What does an HbA1c test measure in general diabetes education?")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            audit_path = Path(tmpdir) / "audit_log.csv"
+            df = log_hitl_decision(res, "APPROVED", "Looks accurate and well cited.", audit_path)
+            self.assertTrue(audit_path.exists())
+            self.assertEqual(len(df), 1)
+            self.assertEqual(df.iloc[0]["hitl_status"], "APPROVED")
+            # Ensure no raw query text or PII column exists in audit log
+            self.assertNotIn("raw_query", df.columns)
+
+    def test_synthetic_eval_benchmark(self) -> None:
+        eval_df = run_synthetic_eval(self.assistant, PROJECT_ROOT)
+        self.assertEqual(len(eval_df), 11)
+        self.assertTrue(eval_df["passed"].all(), f"Failed rows:\n{eval_df[~eval_df['passed']]}")
+
+
+if __name__ == "__main__":
+    unittest.main()

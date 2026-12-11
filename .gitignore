@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Environment & secrets
+.env
+
+# Runtime logs & Jupyter checkpoints
+.ipynb_checkpoints/
+data/audit_log.csv
+data/eval_results.csv
