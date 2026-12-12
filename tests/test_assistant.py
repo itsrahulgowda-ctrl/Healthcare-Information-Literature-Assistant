@@ -112,6 +112,34 @@ class TestHealthcareLiteratureAssistant(unittest.TestCase):
         self.assertEqual(len(eval_df), 11)
         self.assertTrue(eval_df["passed"].all(), f"Failed rows:\n{eval_df[~eval_df['passed']]}")
 
+    def test_asgi_app_entrypoint_and_routes(self) -> None:
+        from starlette.testclient import TestClient
+        import app as asgi_module
+
+        self.assertTrue(hasattr(asgi_module, "app"))
+        client = TestClient(asgi_module.app)
+
+        health_resp = client.get("/health")
+        self.assertEqual(health_resp.status_code, 200)
+        self.assertEqual(health_resp.json()["status"], "ok")
+
+        home_resp = client.get("/")
+        self.assertEqual(home_resp.status_code, 200)
+        self.assertIn("Healthcare Information Literature Assistant", home_resp.text)
+
+        query_resp = client.post(
+            "/api/query",
+            json={"query": "What is the difference between systolic and diastolic blood pressure numbers?"},
+        )
+        self.assertEqual(query_resp.status_code, 200)
+        payload = query_resp.json()
+        self.assertEqual(payload["guardrail"]["status"], "ALLOW")
+        self.assertIn("[DOC-01]", payload["improved_answer"])
+
+        corpus_resp = client.get("/api/corpus")
+        self.assertEqual(corpus_resp.status_code, 200)
+        self.assertGreaterEqual(corpus_resp.json()["count"], 12)
+
 
 if __name__ == "__main__":
     unittest.main()

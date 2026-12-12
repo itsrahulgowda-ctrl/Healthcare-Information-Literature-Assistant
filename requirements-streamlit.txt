@@ -1,0 +1,7 @@
+-r requirements.txt
+streamlit>=1.35.0
+# Optional for Google Colab / extended integrations:
+# langgraph>=0.2.0
+# langchain-google-genai>=2.0.0
+# faiss-cpu>=1.8.0
+# autogen-agentchat>=0.4.0

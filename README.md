@@ -21,9 +21,11 @@ An individual Agentic AI prototype for **health literacy**: retrieves explanatio
 
 ```text
 healthcare-literature-assistant/
-├── app.py                                           # Streamlit web app
+├── app.py                                           # Starlette ASGI web app (Vercel & Uvicorn entrypoint)
+├── streamlit_app.py                                 # Optional Streamlit interactive UI
 ├── cli.py                                           # CLI & synthetic eval runner
-├── requirements.txt
+├── requirements.txt                                 # Core + Vercel runtime dependencies
+├── requirements-streamlit.txt                       # Optional local Streamlit UI dependencies
 ├── .env.example
 ├── data/
 │   ├── approved_public_health_docs.csv              # 16 approved public-health educational docs
@@ -62,9 +64,14 @@ healthcare-literature-assistant/
    ```powershell
    python cli.py --query "What is the difference between systolic and diastolic blood pressure numbers?" --hitl
    ```
-5. **Launch Streamlit UI**:
+5. **Launch Web App (Vercel-compatible Starlette ASGI)**:
    ```powershell
-   streamlit run app.py
+   python -m uvicorn app:app --host 127.0.0.1 --port 8502
+   ```
+   *(Or deploy directly to Vercel — Vercel automatically detects `app = Starlette(...)` in `app.py`.)*
+6. **Launch Optional Streamlit UI**:
+   ```powershell
+   python -m streamlit run streamlit_app.py
    ```
 6. **Google Colab / Jupyter**:
    Open `notebooks/healthcare_literature_assistant_colab.ipynb` in Colab or JupyterLab.

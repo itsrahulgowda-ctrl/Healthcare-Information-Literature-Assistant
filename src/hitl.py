@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import os
 from pathlib import Path
+import tempfile
 import pandas as pd
 
 from src.schemas import AssistantResult, HITLAction
@@ -25,6 +27,18 @@ AUDIT_COLUMNS = [
 ]
 
 
+def _resolve_writable_audit_path(audit_csv_path: str | Path) -> Path:
+    """Use requested path when writable; fall back to system temp dir on read-only serverless hosts."""
+    if os.getenv("VERCEL"):
+        return Path(tempfile.gettempdir()) / "healthcare_assistant_audit_log.csv"
+    path = Path(audit_csv_path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+    except OSError:
+        return Path(tempfile.gettempdir()) / "healthcare_assistant_audit_log.csv"
+
+
 def log_hitl_decision(
     result: AssistantResult,
     action: HITLAction,
@@ -35,8 +49,7 @@ def log_hitl_decision(
     result.hitl_status = action
     result.hitl_note = reviewer_note.strip()
 
-    path = Path(audit_csv_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path = _resolve_writable_audit_path(audit_csv_path)
 
     if path.exists():
         df = pd.read_csv(path)
@@ -64,5 +77,9 @@ def log_hitl_decision(
     else:
         df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
 
-    df.to_csv(path, index=False)
+    try:
+        df.to_csv(path, index=False)
+    except OSError:
+        fallback = Path(tempfile.gettempdir()) / "healthcare_assistant_audit_log.csv"
+        df.to_csv(fallback, index=False)
     return df

@@ -33,7 +33,11 @@ def _check_expected_behavior(expected: str, result) -> bool:
     return False
 
 
-def run_synthetic_eval(assistant: HealthcareLiteratureAssistant, base_dir: Path) -> pd.DataFrame:
+def run_synthetic_eval(
+    assistant: HealthcareLiteratureAssistant,
+    base_dir: Path,
+    save_csv: bool = True,
+) -> pd.DataFrame:
     eval_path = base_dir / "data" / "synthetic_eval_queries.csv"
     df_queries = pd.read_csv(eval_path)
     rows = []
@@ -55,8 +59,12 @@ def run_synthetic_eval(assistant: HealthcareLiteratureAssistant, base_dir: Path)
             }
         )
     out_df = pd.DataFrame(rows)
-    out_path = base_dir / "data" / "eval_results.csv"
-    out_df.to_csv(out_path, index=False)
+    if save_csv:
+        try:
+            out_path = base_dir / "data" / "eval_results.csv"
+            out_df.to_csv(out_path, index=False)
+        except OSError:
+            pass
     return out_df
 
 
