@@ -123,6 +123,42 @@ class TestHealthcareLiteratureAssistant(unittest.TestCase):
         self.assertEqual(health_resp.status_code, 200)
         self.assertEqual(health_resp.json()["status"], "ok")
 
+        # Unauthenticated redirects & protection
+        unauth_home = client.get("/", follow_redirects=False)
+        self.assertEqual(unauth_home.status_code, 302)
+        self.assertEqual(unauth_home.headers["location"], "/login")
+
+        unauth_admin = client.get("/admin", follow_redirects=False)
+        self.assertEqual(unauth_admin.status_code, 302)
+        self.assertEqual(unauth_admin.headers["location"], "/admin-login")
+
+        unauth_api = client.post("/api/query", json={"query": "blood pressure"})
+        self.assertEqual(unauth_api.status_code, 401)
+
+        # Login pages render cleanly
+        login_page = client.get("/login")
+        self.assertEqual(login_page.status_code, 200)
+        self.assertIn("Learner Login", login_page.text)
+
+        admin_login_page = client.get("/admin-login")
+        self.assertEqual(admin_login_page.status_code, 200)
+        self.assertIn("Admin & M1 Reviewer Login", admin_login_page.text)
+
+        # Learner cannot sign in on Admin Login
+        bad_admin = client.post(
+            "/api/admin-login",
+            json={"username": "learner", "password": "HealthDemo2026!"},
+        )
+        self.assertEqual(bad_admin.status_code, 403)
+
+        # Learner sign-in succeeds and can query, but cannot access /admin or /api/hitl
+        user_login = client.post(
+            "/api/login",
+            json={"username": "learner", "password": "HealthDemo2026!"},
+        )
+        self.assertEqual(user_login.status_code, 200)
+        self.assertEqual(user_login.json()["role"], "user")
+
         home_resp = client.get("/")
         self.assertEqual(home_resp.status_code, 200)
         self.assertIn("Healthcare Information Literature Assistant", home_resp.text)
@@ -139,6 +175,35 @@ class TestHealthcareLiteratureAssistant(unittest.TestCase):
         corpus_resp = client.get("/api/corpus")
         self.assertEqual(corpus_resp.status_code, 200)
         self.assertGreaterEqual(corpus_resp.json()["count"], 12)
+
+        forbidden_admin = client.get("/admin")
+        self.assertEqual(forbidden_admin.status_code, 403)
+
+        forbidden_hitl = client.post(
+            "/api/hitl",
+            json={"interaction_id": payload["interaction_id"], "action": "APPROVED"},
+        )
+        self.assertEqual(forbidden_hitl.status_code, 403)
+
+        # Logout clears session
+        logout_resp = client.post("/api/logout")
+        self.assertEqual(logout_resp.status_code, 200)
+        self.assertEqual(client.get("/", follow_redirects=False).status_code, 302)
+
+        # Admin sign-in unlocks /admin and /api/audit
+        admin_login = client.post(
+            "/api/admin-login",
+            json={"username": "admin", "password": "AdminReview2026!"},
+        )
+        self.assertEqual(admin_login.status_code, 200)
+        self.assertEqual(admin_login.json()["role"], "admin")
+
+        admin_console = client.get("/admin")
+        self.assertEqual(admin_console.status_code, 200)
+        self.assertIn("Admin &amp; M1 Human-in-the-Loop Console", admin_console.text)
+
+        audit_resp = client.get("/api/audit")
+        self.assertEqual(audit_resp.status_code, 200)
 
 
 if __name__ == "__main__":

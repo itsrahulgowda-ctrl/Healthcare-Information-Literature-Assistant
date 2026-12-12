@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from cli import run_synthetic_eval
+from src.auth import authenticate_user
 from src.hitl import log_hitl_decision
 from src.workflow import HealthcareLiteratureAssistant
 
@@ -21,8 +22,47 @@ st.set_page_config(
     layout="wide",
 )
 
+if "auth_user" not in st.session_state:
+    st.session_state["auth_user"] = None
+
+if st.session_state["auth_user"] is None:
+    st.title("🩺 Healthcare Information Literature Assistant")
+    st.info(
+        "**Health-Information Learning Assistant — Not a Diagnostic System.** "
+        "Sign in with a synthetic demo Learner or Admin account."
+    )
+    tab_user_login, tab_admin_login = st.tabs(["👤 Learner Login", "🛡️ Admin Login"])
+    with tab_user_login:
+        u_name = st.text_input("Learner Username", key="st_u_name", placeholder="learner")
+        u_pass = st.text_input("Learner Password", type="password", key="st_u_pass")
+        st.caption("Synthetic Demo Learner: `learner` / `HealthDemo2026!`")
+        if st.button("Sign In as Learner", type="primary"):
+            sess, err = authenticate_user(u_name, u_pass, required_role=None)
+            if sess is None:
+                st.error(err)
+            else:
+                st.session_state["auth_user"] = {"username": sess.username, "display_name": sess.display_name, "role": sess.role}
+                st.rerun()
+    with tab_admin_login:
+        a_name = st.text_input("Admin Username", key="st_a_name", placeholder="admin")
+        a_pass = st.text_input("Admin Password", type="password", key="st_a_pass")
+        st.caption("Synthetic Demo Admin: `admin` / `AdminReview2026!`")
+        if st.button("Sign In as Admin", type="primary"):
+            sess, err = authenticate_user(a_name, a_pass, required_role="admin")
+            if sess is None:
+                st.error(err)
+            else:
+                st.session_state["auth_user"] = {"username": sess.username, "display_name": sess.display_name, "role": sess.role}
+                st.rerun()
+    st.stop()
+
+auth_user = st.session_state["auth_user"]
+
 st.title("🩺 Healthcare Information Literature Assistant")
-st.caption("Basic Agent + Reflection (Generate → M4 Critique → Improve) | M3 RAG | M1 Human-in-the-Loop")
+st.caption(
+    f"Signed in as **{auth_user['display_name']}** (`{auth_user['role'].upper()}`) | "
+    "Basic Agent + Reflection (Generate → M4 Critique → Improve) | M3 RAG | M1 Human-in-the-Loop"
+)
 
 st.info(
     "**Health-Information Learning Assistant — Not a Diagnostic System.** "
@@ -31,7 +71,13 @@ st.info(
 )
 
 with st.sidebar:
-    st.header("Configuration")
+    st.header("Session & Configuration")
+    st.write(f"**User:** {auth_user['display_name']} (`{auth_user['role'].upper()}`)")
+    if st.button("Logout", use_container_width=True):
+        st.session_state["auth_user"] = None
+        st.session_state.pop("last_result", None)
+        st.rerun()
+    st.divider()
     api_key = st.text_input(
         "Gemini API Key (optional)",
         type="password",
@@ -179,24 +225,27 @@ with tab_assistant:
 
         st.divider()
         st.markdown("### M1 Human-in-the-Loop (HITL) Review Gate")
-        hitl_note = st.text_input("Human Reviewer Feedback / Note (optional):", key="hitl_note_input")
-        b1, b2, b3, b4 = st.columns(4)
-        if b1.button("✅ Approve", use_container_width=True):
-            log_hitl_decision(result, "APPROVED", hitl_note, AUDIT_PATH)
-            st.success("Approved and logged to M1 audit trail.")
-        if b2.button("🔁 Revise with Note", use_container_width=True):
-            assistant = get_assistant()
-            updated = assistant.run(result.sanitized_query, top_k=top_k, human_feedback=hitl_note)
-            log_hitl_decision(updated, "REVISED", hitl_note, AUDIT_PATH)
-            st.session_state["last_result"] = updated
-            st.success("Re-ran reflection incorporating human feedback.")
-            st.rerun()
-        if b3.button("⚠️ Escalate to Clinician", use_container_width=True):
-            log_hitl_decision(result, "ESCALATED", hitl_note or "Escalated for clinical oversight", AUDIT_PATH)
-            st.warning("Marked ESCALATED in M1 audit trail.")
-        if b4.button("🛑 Reject", use_container_width=True):
-            log_hitl_decision(result, "REJECTED", hitl_note, AUDIT_PATH)
-            st.error("Marked REJECTED in M1 audit trail.")
+        if auth_user["role"] == "admin":
+            hitl_note = st.text_input("Human Reviewer Feedback / Note (optional):", key="hitl_note_input")
+            b1, b2, b3, b4 = st.columns(4)
+            if b1.button("✅ Approve", use_container_width=True):
+                log_hitl_decision(result, "APPROVED", hitl_note, AUDIT_PATH)
+                st.success("Approved and logged to M1 audit trail.")
+            if b2.button("🔁 Revise with Note", use_container_width=True):
+                assistant = get_assistant()
+                updated = assistant.run(result.sanitized_query, top_k=top_k, human_feedback=hitl_note)
+                log_hitl_decision(updated, "REVISED", hitl_note, AUDIT_PATH)
+                st.session_state["last_result"] = updated
+                st.success("Re-ran reflection incorporating human feedback.")
+                st.rerun()
+            if b3.button("⚠️ Escalate to Clinician", use_container_width=True):
+                log_hitl_decision(result, "ESCALATED", hitl_note or "Escalated for clinical oversight", AUDIT_PATH)
+                st.warning("Marked ESCALATED in M1 audit trail.")
+            if b4.button("🛑 Reject", use_container_width=True):
+                log_hitl_decision(result, "REJECTED", hitl_note, AUDIT_PATH)
+                st.error("Marked REJECTED in M1 audit trail.")
+        else:
+            st.info("M1 Human-in-the-Loop sign-off actions are restricted to Admin accounts. Logout and use the Admin Login tab to review.")
 
 with tab_corpus:
     st.subheader("Approved Public-Health Educational Documents")
