@@ -205,6 +205,65 @@ class TestHealthcareLiteratureAssistant(unittest.TestCase):
         audit_resp = client.get("/api/audit")
         self.assertEqual(audit_resp.status_code, 200)
 
+        users_resp = client.get("/api/admin/users")
+        self.assertEqual(users_resp.status_code, 200)
+        self.assertGreaterEqual(len(users_resp.json()["users"]), 2)
+
+    def test_new_user_registration_and_login(self) -> None:
+        from starlette.testclient import TestClient
+        import uuid
+        import app as asgi_module
+        from src import auth as auth_module
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            orig_csv = auth_module.DEFAULT_USERS_CSV
+            auth_module.DEFAULT_USERS_CSV = Path(tmpdir) / "users.csv"
+            auth_module._MEMORY_REGISTERED_USERS.clear()
+            try:
+                client = TestClient(asgi_module.app)
+
+                reg_page = client.get("/register")
+                self.assertEqual(reg_page.status_code, 200)
+                self.assertIn("Create Learner Account", reg_page.text)
+
+                # Reject reserved username and short password
+                bad_reserved = client.post(
+                    "/api/register",
+                    json={"username": "admin", "display_name": "Bad Admin", "password": "Password123!", "confirm_password": "Password123!"},
+                )
+                self.assertEqual(bad_reserved.status_code, 400)
+
+                bad_short = client.post(
+                    "/api/register",
+                    json={"username": "newlearner1", "display_name": "New Learner", "password": "short", "confirm_password": "short"},
+                )
+                self.assertEqual(bad_short.status_code, 400)
+
+                uname = f"learner_{uuid.uuid4().hex[:6]}"
+                ok_reg = client.post(
+                    "/api/register",
+                    json={"username": uname, "display_name": "New Health Learner", "password": "ValidPass2026!", "confirm_password": "ValidPass2026!"},
+                )
+                self.assertEqual(ok_reg.status_code, 201)
+                self.assertEqual(ok_reg.json()["role"], "user")
+
+                # New user is immediately authenticated on / and blocked from /admin
+                self.assertEqual(client.get("/").status_code, 200)
+                self.assertEqual(client.get("/admin").status_code, 403)
+                self.assertEqual(client.get("/api/admin/users").status_code, 403)
+
+                # Logout and log back in with the newly registered account
+                client.post("/api/logout")
+                relogin = client.post(
+                    "/api/login",
+                    json={"username": uname, "password": "ValidPass2026!"},
+                )
+                self.assertEqual(relogin.status_code, 200)
+                self.assertEqual(relogin.json()["username"], uname)
+            finally:
+                auth_module.DEFAULT_USERS_CSV = orig_csv
+                auth_module._MEMORY_REGISTERED_USERS.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

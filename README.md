@@ -16,8 +16,8 @@ An individual Agentic AI prototype for **health literacy**: retrieves explanatio
   - **Step 3 — Improve**: Produces the refined answer resolving every critique point, plus formatted **Approved Sources Consulted** and an educational disclaimer.
 - **M1 Human-in-the-Loop (`src/hitl.py`)**: Supports human review (`APPROVED`, `REVISED`, `ESCALATED`, `REJECTED`) restricted to Administrator accounts and logs privacy-safe audit metadata to `data/audit_log.csv` via `pandas`.
 - **Authentication & Role Separation (`src/auth.py`)**:
-  - **User Login (`/login`)**: Synthetic demo Learner account (`learner` / `HealthDemo2026!`) for health-literacy queries and corpus exploration.
-  - **Admin Login (`/admin-login` → `/admin`)**: Synthetic demo Admin account (`admin` / `AdminReview2026!`) unlocking the Admin Console, M1 Human-in-the-Loop sign-off controls, and audit logs. (Override defaults via `DEMO_USER_PASSWORD`, `DEMO_ADMIN_PASSWORD`, and `AUTH_SECRET`.)
+  - **User Login & New User Sign-Up (`/login`, `/register`)**: Sign in with the synthetic demo Learner account (`learner` / `HealthDemo2026!`) or create a new Learner account via the **New User? Create Account** tab.
+  - **Admin Login (`/admin-login` → `/admin`)**: Synthetic demo Admin account (`admin` / `AdminReview2026!`) unlocking the Admin Console, M1 Human-in-the-Loop sign-off controls, registered accounts view, and audit logs. (Override defaults via `DEMO_USER_PASSWORD`, `DEMO_ADMIN_PASSWORD`, and `AUTH_SECRET`.)
 - **Orchestration (`src/workflow.py`)**: Uses `langgraph` `StateGraph` when installed (e.g., in Google Colab) and falls back cleanly to a pure-Python state pipeline locally.
 
 ## Project Structure

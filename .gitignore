@@ -13,3 +13,4 @@ venv/
 .ipynb_checkpoints/
 data/audit_log.csv
 data/eval_results.csv
+data/users.csv

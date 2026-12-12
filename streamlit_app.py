@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from cli import run_synthetic_eval
-from src.auth import authenticate_user
+from src.auth import authenticate_user, register_user
 from src.hitl import log_hitl_decision
 from src.workflow import HealthcareLiteratureAssistant
 
@@ -31,7 +31,9 @@ if st.session_state["auth_user"] is None:
         "**Health-Information Learning Assistant — Not a Diagnostic System.** "
         "Sign in with a synthetic demo Learner or Admin account."
     )
-    tab_user_login, tab_admin_login = st.tabs(["👤 Learner Login", "🛡️ Admin Login"])
+    tab_user_login, tab_user_signup, tab_admin_login = st.tabs(
+        ["👤 Learner Login", "🆕 New User Sign Up", "🛡️ Admin Login"]
+    )
     with tab_user_login:
         u_name = st.text_input("Learner Username", key="st_u_name", placeholder="learner")
         u_pass = st.text_input("Learner Password", type="password", key="st_u_pass")
@@ -43,6 +45,22 @@ if st.session_state["auth_user"] is None:
             else:
                 st.session_state["auth_user"] = {"username": sess.username, "display_name": sess.display_name, "role": sess.role}
                 st.rerun()
+    with tab_user_signup:
+        r_disp = st.text_input("Display Name", key="st_r_disp", placeholder="Alex Learner")
+        r_name = st.text_input("Choose Username (3-24 chars)", key="st_r_name", placeholder="alex.learner")
+        r_pass = st.text_input("Password (min 8 chars)", type="password", key="st_r_pass")
+        r_conf = st.text_input("Confirm Password", type="password", key="st_r_conf")
+        st.caption("Creates a Learner (`user`) account. Do not use private or institutional credentials.")
+        if st.button("Create Learner Account", type="primary"):
+            if r_pass != r_conf:
+                st.error("Passwords do not match.")
+            else:
+                sess, err = register_user(r_name, r_disp, r_pass)
+                if sess is None:
+                    st.error(err)
+                else:
+                    st.session_state["auth_user"] = {"username": sess.username, "display_name": sess.display_name, "role": sess.role}
+                    st.rerun()
     with tab_admin_login:
         a_name = st.text_input("Admin Username", key="st_a_name", placeholder="admin")
         a_pass = st.text_input("Admin Password", type="password", key="st_a_pass")
